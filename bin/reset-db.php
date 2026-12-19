@@ -20,6 +20,18 @@ if (
     if (!$hasGiftFee) {
         $pdo->exec('ALTER TABLE orders ADD COLUMN gift_fee INT UNSIGNED NOT NULL DEFAULT 0 AFTER shipping');
     }
+    $hasCouponCode = query(
+        "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'coupon_code'",
+    )->fetchColumn();
+    if (!$hasCouponCode) {
+        $pdo->exec("ALTER TABLE orders ADD COLUMN coupon_code VARCHAR(20) NOT NULL DEFAULT '' AFTER subtotal");
+    }
+    $hasDiscount = query(
+        "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'discount'",
+    )->fetchColumn();
+    if (!$hasDiscount) {
+        $pdo->exec('ALTER TABLE orders ADD COLUMN discount INT UNSIGNED NOT NULL DEFAULT 0 AFTER coupon_code');
+    }
     repairInitialProductTaxClass();
     exit("初期データを確認しました。\n");
 }

@@ -20,16 +20,25 @@ if (!$cart) {
     redirect('/cart.php');
 }
 $rows = cartRows($cart);
-$subtotal = 0;
-foreach ($rows as $row) {
-    $subtotal += $row['unit'] * $row['quantity'];
-}
+$couponCode = $_SESSION['coupon_code'] ?? '';
+$couponInput = $couponCode;
 $address = input($_POST, 'address');
 $date = input($_POST, 'delivery_date');
 $note = input($_POST, 'note');
 $tomorrow = (new DateTimeImmutable('tomorrow'))->format('Y-m-d');
 $error = '';
-if ($post && $action === 'gift') {
+if ($post && $action === 'coupon') {
+    $couponInput = input($_POST, 'coupon_code');
+    if ($couponInput !== '' && $couponInput !== 'SANUKI10') {
+        $error = '有効なクーポンコードを入力してください。';
+    } elseif ($couponInput === '') {
+        unset($_SESSION['coupon_code']);
+        $couponCode = '';
+    } else {
+        $_SESSION['coupon_code'] = $couponInput;
+        $couponCode = $couponInput;
+    }
+} elseif ($post && $action === 'gift') {
     $choice = input($_POST, 'gift_wrap');
     if (in_array($choice, ['0', '1'], true)) {
         $_SESSION['gift_wrap'] = $choice === '1';
@@ -40,6 +49,9 @@ if ($post && $action === 'gift') {
     $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
     if (empty($_SESSION['checkout']) || !hash_equals($_SESSION['checkout']['key'], $key)) {
         $error = 'カートの内容を確認して、もう一度注文してください。';
+    } elseif (input($_POST, 'coupon_code') !== $couponCode) {
+        $couponInput = input($_POST, 'coupon_code');
+        $error = 'クーポンを適用して、金額を確認してから注文してください。';
     } elseif (!in_array(input($_POST, 'gift_wrap'), ['0', '1'], true)) {
         $error = 'ギフト包装を確認してください。';
     } elseif ((input($_POST, 'gift_wrap') === '1') !== ($_SESSION['gift_wrap'] ?? false)) {
@@ -60,15 +72,17 @@ if ($post && $action === 'gift') {
                 $date,
                 $note,
                 $_SESSION['gift_wrap'] ?? false,
+                $couponCode,
             );
-            unset($_SESSION['cart'], $_SESSION['checkout'], $_SESSION['gift_wrap']);
+            unset($_SESSION['cart'], $_SESSION['checkout'], $_SESSION['gift_wrap'], $_SESSION['coupon_code']);
             redirect('/order.php?id=' . $id);
         } catch (DomainException $e) {
             $error = $e->getMessage();
         }
     }
 }
-$gift = giftFee($_SESSION['gift_wrap'] ?? false);
+$quote = orderQuote($rows, $_SESSION['gift_wrap'] ?? false, $couponCode);
+$gift = $quote['gift_fee'];
 $_SESSION['checkout'] = ['key' => bin2hex(random_bytes(16)), 'quote' => cartSignature($rows)];
 pageStart('注文手続き');
 ?>
@@ -102,9 +116,17 @@ pageStart('注文手続き');
             </select>
         </label>
         <button form="checkout-form" name="action" value="gift" class="secondary" formnovalidate>包装を変更</button>
-        <p>送料 <b><?= yen(shippingFee($subtotal)) ?></b></p>
-        <p>ギフト包装料 <b><?= yen($gift) ?></b></p>
-        <p>お支払い合計 <strong><?= yen($subtotal + shippingFee($subtotal) + $gift) ?></strong></p>
+        <label>クーポンコード
+            <input name="coupon_code" form="checkout-form" value="<?= h($couponInput) ?>" maxlength="20">
+        </label>
+        <button form="checkout-form" name="action" value="coupon" class="secondary" formnovalidate>クーポンを適用</button>
+        <p>商品合計 <b><?= yen($quote['subtotal']) ?></b></p>
+        <?php if ($quote['discount'] > 0): ?>
+        <p>クーポン割引 <b>-<?= yen($quote['discount']) ?></b></p>
+        <?php endif; ?>
+        <p>送料 <b><?= yen($quote['shipping']) ?></b></p>
+        <p>ギフト包装料 <b><?= yen($quote['gift_fee']) ?></b></p>
+        <p>お支払い合計 <strong><?= yen($quote['total']) ?></strong></p>
     </section>
 </div>
 <?php pageEnd(); ?>
