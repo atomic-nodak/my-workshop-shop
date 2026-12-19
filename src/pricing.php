@@ -10,3 +10,8 @@ function shippingFee(int $subtotal): int
 {
     return $subtotal >= 5000 ? 0 : 880;
 }
+
+function giftFee(bool $giftWrap): int
+{
+    return $giftWrap ? 330 : 0;
+}

@@ -12,6 +12,7 @@
             <b><?= yen($item['unit_price'] * $item['quantity']) ?></b></p>
     <?php endforeach; ?>
     <p>送料 <b><?= yen((int) $order['shipping']) ?></b></p>
+    <p>お歳暮のし付きギフト包装料 <b><?= yen((int) ($order['gift_fee'] ?? 0)) ?></b></p>
     <p>お支払い合計 <strong><?= yen($confirmation['total']) ?></strong></p>
 </section>
 <?php if (isset($order['payment_reference'])): ?>

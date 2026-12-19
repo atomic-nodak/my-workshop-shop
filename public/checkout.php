@@ -4,8 +4,9 @@ require __DIR__ . '/../src/web.php';
 require __DIR__ . '/../src/orders.php';
 $member = requireMember();
 $post = isPost();
+$action = input($_POST, 'action');
 $key = input($_POST, 'key');
-if ($post && $key !== '') {
+if ($post && $action !== 'gift' && $key !== '') {
     $existing = query('SELECT id FROM orders WHERE checkout_key=? AND member_id=?', [
         $key,
         $member['id'],
@@ -28,10 +29,22 @@ $date = input($_POST, 'delivery_date');
 $note = input($_POST, 'note');
 $tomorrow = (new DateTimeImmutable('tomorrow'))->format('Y-m-d');
 $error = '';
-if ($post) {
+if ($post && $action === 'gift') {
+    $choice = input($_POST, 'gift_wrap');
+    if (in_array($choice, ['0', '1'], true)) {
+        $_SESSION['gift_wrap'] = $choice === '1';
+    } else {
+        $error = 'ギフト包装を確認してください。';
+    }
+} elseif ($post) {
     $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
     if (empty($_SESSION['checkout']) || !hash_equals($_SESSION['checkout']['key'], $key)) {
         $error = 'カートの内容を確認して、もう一度注文してください。';
+    } elseif (!in_array(input($_POST, 'gift_wrap'), ['0', '1'], true)) {
+        $error = 'ギフト包装を確認してください。';
+    } elseif ((input($_POST, 'gift_wrap') === '1') !== ($_SESSION['gift_wrap'] ?? false)) {
+        $_SESSION['gift_wrap'] = input($_POST, 'gift_wrap') === '1';
+        $error = 'ギフト包装を変更しました。金額を確認して、もう一度注文してください。';
     } elseif ($address === '' || mb_strlen($address) > 200 || mb_strlen($note) > 500) {
         $error = 'お届け先は200文字以内、配送メモは500文字以内で入力してください。';
     } elseif ($date !== '' && (!$parsed || $parsed->format('Y-m-d') !== $date || $date < $tomorrow)) {
@@ -46,21 +59,23 @@ if ($post) {
                 $address,
                 $date,
                 $note,
+                $_SESSION['gift_wrap'] ?? false,
             );
-            unset($_SESSION['cart'], $_SESSION['checkout']);
+            unset($_SESSION['cart'], $_SESSION['checkout'], $_SESSION['gift_wrap']);
             redirect('/order.php?id=' . $id);
         } catch (DomainException $e) {
             $error = $e->getMessage();
         }
     }
 }
+$gift = giftFee($_SESSION['gift_wrap'] ?? false);
 $_SESSION['checkout'] = ['key' => bin2hex(random_bytes(16)), 'quote' => cartSignature($rows)];
 pageStart('注文手続き');
 ?>
 <a class="back" href="/cart.php">← カート</a>
 <h1>注文手続き</h1>
 <div class="columns">
-    <form method="post" class="panel form"><?= csrfField() ?>
+    <form id="checkout-form" method="post" class="panel form"><?= csrfField() ?>
         <input type="hidden" name="key" value="<?= h($_SESSION['checkout']['key']) ?>">
         <?php if ($error): ?>
         <p role="alert" class="error"><?= h($error) ?></p>
@@ -80,8 +95,16 @@ pageStart('注文手続き');
         <h2>注文内容</h2><?php foreach ($rows as $row): ?><p><?= h($row['name']) ?> × <?= $row['quantity'] ?>
             <b><?= yen($row['unit'] * $row['quantity']) ?></b></p>
         <?php endforeach; ?>
+        <label>お歳暮のし付きギフト包装
+            <select name="gift_wrap" form="checkout-form">
+                <option value="0" <?= $gift === 0 ? 'selected' : '' ?>>包装なし</option>
+                <option value="1" <?= $gift > 0 ? 'selected' : '' ?>>包装あり（税込330円）</option>
+            </select>
+        </label>
+        <button form="checkout-form" name="action" value="gift" class="secondary" formnovalidate>包装を変更</button>
         <p>送料 <b><?= yen(shippingFee($subtotal)) ?></b></p>
-        <p>お支払い合計 <strong><?= yen($subtotal + shippingFee($subtotal)) ?></strong></p>
+        <p>ギフト包装料 <b><?= yen($gift) ?></b></p>
+        <p>お支払い合計 <strong><?= yen($subtotal + shippingFee($subtotal) + $gift) ?></strong></p>
     </section>
 </div>
 <?php pageEnd(); ?>

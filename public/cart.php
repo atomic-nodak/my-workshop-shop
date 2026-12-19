@@ -9,7 +9,14 @@ if (isPost()) {
     $item = product($id);
     $action = input($_POST, 'action');
     $quantity = integer(input($_POST, 'quantity'), 0);
-    if ($action === 'remove') {
+    if ($action === 'gift') {
+        $choice = input($_POST, 'gift_wrap');
+        if (!in_array($choice, ['0', '1'], true)) {
+            $error = 'ギフト包装を確認してください。';
+        } else {
+            $_SESSION['gift_wrap'] = $choice === '1';
+        }
+    } elseif ($action === 'remove') {
         unset($_SESSION['cart'][$id]);
     } elseif (
         !$item ||
@@ -27,6 +34,9 @@ if (isPost()) {
         }
     }
     if ($error === '') {
+        if (!$_SESSION['cart']) {
+            unset($_SESSION['gift_wrap']);
+        }
         unset($_SESSION['checkout']);
         redirect('/cart.php');
     }
@@ -57,14 +67,24 @@ pageStart('カート');
         <button name="action" value="remove" class="link" formnovalidate>削除</button>
     </form>
 </article>
-<?php endforeach; $shipping = shippingFee($subtotal); ?>
+<?php endforeach; $shipping = shippingFee($subtotal); $gift = giftFee($_SESSION['gift_wrap'] ?? false); ?>
 <section class="summary">
+    <form method="post" class="inline"><?= csrfField() ?>
+        <label>お歳暮のし付きギフト包装
+            <select name="gift_wrap">
+                <option value="0" <?= $gift === 0 ? 'selected' : '' ?>>包装なし</option>
+                <option value="1" <?= $gift > 0 ? 'selected' : '' ?>>包装あり（税込330円）</option>
+            </select>
+        </label>
+        <button name="action" value="gift" class="secondary">包装を変更</button>
+    </form>
     <p>商品合計 <b><?= yen($subtotal) ?></b></p>
     <?php if ($shipping > 0): ?>
     <p>あと<?= yen(5000 - $subtotal) ?>で送料無料</p>
     <?php endif; ?>
     <p>送料 <b><?= yen($shipping) ?></b></p>
-    <p>お支払い合計 <strong><?= yen($subtotal + $shipping) ?></strong></p>
+    <p>ギフト包装料 <b><?= yen($gift) ?></b></p>
+    <p>お支払い合計 <strong><?= yen($subtotal + $shipping + $gift) ?></strong></p>
     <a class="button" href="/checkout.php">注文手続きへ</a>
 </section>
 <?php endif; pageEnd(); ?>
