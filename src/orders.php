@@ -39,6 +39,7 @@ function createOrder(
     string $date,
     string $note,
     bool $giftWrap = false,
+    string $couponCode = '',
 ): int {
     $pdo = db();
     $pdo->beginTransaction();
@@ -48,7 +49,6 @@ function createOrder(
         if (!$rows || count($rows) !== count($cart) || !hash_equals($quote, cartSignature($rows))) {
             throw new DomainException('カートの内容または価格が変わりました。金額を確認してください。');
         }
-        $subtotal = 0;
         foreach ($rows as $row) {
             if (!is_int($row['quantity']) || $row['quantity'] < 1 || $row['quantity'] > MAX_ORDER_QUANTITY) {
                 throw new DomainException('1商品につき1点から10点まで注文できます。');
@@ -58,15 +58,25 @@ function createOrder(
                     $row['name'] . 'の在庫が足りません。カートで数量を変更してください。',
                 );
             }
-            $subtotal += $row['unit'] * $row['quantity'];
         }
-        $shipping = shippingFee($subtotal);
-        $gift = giftFee($giftWrap);
-        $total = $subtotal + $shipping + $gift;
+        $quote = orderQuote($rows, $giftWrap, $couponCode);
+        $total = $quote['total'];
         $reference = dummyPayment($key, $total);
         query(
-            'INSERT INTO orders (member_id,checkout_key,payment_reference,ordered_at,address,delivery_date,note,subtotal,shipping,gift_fee) VALUES (?,?,?,NOW(),?,?,?,?,?,?)',
-            [$member, $key, $reference, $address, $date ?: null, $note, $subtotal, $shipping, $gift],
+            'INSERT INTO orders (member_id,checkout_key,payment_reference,ordered_at,address,delivery_date,note,subtotal,coupon_code,discount,shipping,gift_fee) VALUES (?,?,?,NOW(),?,?,?,?,?,?,?,?)',
+            [
+                $member,
+                $key,
+                $reference,
+                $address,
+                $date ?: null,
+                $note,
+                $quote['subtotal'],
+                $couponCode,
+                $quote['discount'],
+                $quote['shipping'],
+                $quote['gift_fee'],
+            ],
         );
         $id = (int) $pdo->lastInsertId();
         foreach ($rows as $row) {

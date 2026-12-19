@@ -4,12 +4,22 @@ require __DIR__ . '/../src/web.php';
 require __DIR__ . '/../src/orders.php';
 $_SESSION['cart'] ??= [];
 $error = '';
+$couponInput = $_SESSION['coupon_code'] ?? '';
 if (isPost()) {
     $id = integer(input($_POST, 'id')) ?? 0;
     $item = product($id);
     $action = input($_POST, 'action');
     $quantity = integer(input($_POST, 'quantity'), 0);
-    if ($action === 'gift') {
+    if ($action === 'coupon') {
+        $couponInput = input($_POST, 'coupon_code');
+        if ($couponInput !== '' && $couponInput !== 'SANUKI10') {
+            $error = '有効なクーポンコードを入力してください。';
+        } elseif ($couponInput === '') {
+            unset($_SESSION['coupon_code']);
+        } else {
+            $_SESSION['coupon_code'] = $couponInput;
+        }
+    } elseif ($action === 'gift') {
         $choice = input($_POST, 'gift_wrap');
         if (!in_array($choice, ['0', '1'], true)) {
             $error = 'ギフト包装を確認してください。';
@@ -37,7 +47,7 @@ if (isPost()) {
     }
     if ($error === '') {
         if (!$_SESSION['cart']) {
-            unset($_SESSION['gift_wrap']);
+            unset($_SESSION['gift_wrap'], $_SESSION['coupon_code']);
         }
         unset($_SESSION['checkout']);
         redirect('/cart.php');
@@ -51,9 +61,12 @@ pageStart('カート');
 <?php endif; ?>
 <?php if (!$rows): ?><p>カートは空です。</p>
 <a href="/">商品を探す</a>
-<?php else: $subtotal = 0; foreach ($rows as $row):
-    $unit = intdiv((int)$row['base_price'] * ($row['tax_class'] === '食品' ? 108 : 110), 100);
-    $subtotal += $unit * $row['quantity']; ?>
+<?php else: $couponCode = $_SESSION['coupon_code'] ?? ''; $quote = orderQuote(
+    $rows,
+    $_SESSION['gift_wrap'] ?? false,
+    $couponCode,
+    ); $gift = $quote['gift_fee']; foreach ($rows as $row):
+    $unit = $row['unit']; ?>
 <article class="cartrow">
     <div class="photo thumb <?= h($row['photo']) ?>"></div>
     <div>
@@ -69,7 +82,7 @@ pageStart('カート');
         <button name="action" value="remove" class="link" formnovalidate>削除</button>
     </form>
 </article>
-<?php endforeach; $shipping = shippingFee($subtotal); $gift = giftFee($_SESSION['gift_wrap'] ?? false); ?>
+<?php endforeach; ?>
 <section class="summary">
     <form method="post" class="inline"><?= csrfField() ?>
         <label>お歳暮のし付きギフト包装
@@ -80,13 +93,22 @@ pageStart('カート');
         </label>
         <button name="action" value="gift" class="secondary">包装を変更</button>
     </form>
-    <p>商品合計 <b><?= yen($subtotal) ?></b></p>
-    <?php if ($shipping > 0): ?>
-    <p>あと<?= yen(5000 - $subtotal) ?>で送料無料</p>
+    <form method="post" class="inline"><?= csrfField() ?>
+        <label>クーポンコード
+            <input name="coupon_code" value="<?= h($couponInput) ?>" maxlength="20">
+        </label>
+        <button name="action" value="coupon" class="secondary">クーポンを適用</button>
+    </form>
+    <p>商品合計 <b><?= yen($quote['subtotal']) ?></b></p>
+    <?php if ($quote['discount'] > 0): ?>
+    <p>クーポン割引 <b>-<?= yen($quote['discount']) ?></b></p>
     <?php endif; ?>
-    <p>送料 <b><?= yen($shipping) ?></b></p>
-    <p>ギフト包装料 <b><?= yen($gift) ?></b></p>
-    <p>お支払い合計 <strong><?= yen($subtotal + $shipping + $gift) ?></strong></p>
+    <?php if ($quote['shipping'] > 0): ?>
+    <p>あと<?= yen(5000 - ($quote['subtotal'] - $quote['discount'])) ?>で送料無料</p>
+    <?php endif; ?>
+    <p>送料 <b><?= yen($quote['shipping']) ?></b></p>
+    <p>ギフト包装料 <b><?= yen($quote['gift_fee']) ?></b></p>
+    <p>お支払い合計 <strong><?= yen($quote['total']) ?></strong></p>
     <a class="button" href="/checkout.php">注文手続きへ</a>
 </section>
 <?php endif; pageEnd(); ?>

@@ -29,6 +29,8 @@ CREATE TABLE orders (
     delivery_date DATE NULL,
     note VARCHAR(500) NOT NULL,
     subtotal BIGINT UNSIGNED NOT NULL,
+    coupon_code VARCHAR(20) NOT NULL DEFAULT '',
+    discount INT UNSIGNED NOT NULL DEFAULT 0,
     shipping INT UNSIGNED NOT NULL,
     gift_fee INT UNSIGNED NOT NULL DEFAULT 0,
     status VARCHAR(20) NOT NULL DEFAULT '受付済み',
